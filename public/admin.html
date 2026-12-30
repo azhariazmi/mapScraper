@@ -63,7 +63,6 @@ h1{font-size:24px}
 
 <header>
   <a class="brand" href="./index.html">🗺️ Map<span>Scraper</span> Admin</a>
-
   <nav>
     <a href="./index.html">Home</a>
     <a href="./final.html">Public Archive</a>
@@ -72,141 +71,112 @@ h1{font-size:24px}
 </header>
 
 <main>
-
   <h1>Admin Dashboard</h1>
   <p class="sub">Manage scraper results, save batches and maintain archived records.</p>
 
-  <!-- LOGIN -->
-
   <section id="loginPanel" class="panel">
     <h2>Administrator Login</h2>
-
     <form id="loginForm">
       <div class="field">
         <label for="password">Admin Password</label>
         <input id="password" type="password" autocomplete="current-password" required>
       </div>
-
       <button type="submit" id="loginBtn">Sign In</button>
-
       <div id="loginStatus" class="status" role="status"></div>
     </form>
   </section>
 
-  <!-- DASHBOARD -->
-
   <div id="dashboard" class="hidden">
-
-    <!-- SAVE BATCH -->
 
     <section class="panel">
       <h2>Save Scraper Results</h2>
-
       <div class="field">
         <label for="sourceQuery">Search Query / Source Query</label>
-        <input
-          id="sourceQuery"
-          type="text"
-          maxlength="500"
-          placeholder="Example: restaurants in Johor Bahru"
-        >
+        <input id="sourceQuery" type="text" maxlength="500" placeholder="Example: restaurants in Johor Bahru">
         <p class="hint">Optional. The batch date and time label are generated automatically.</p>
       </div>
 
       <div class="field">
         <label for="recordsInput">Scraper Records (JSON Array)</label>
-        <textarea
-          id="recordsInput"
-          spellcheck="false"
-          placeholder='[
+        <textarea id="recordsInput" spellcheck="false" placeholder='[
   {
     "name": "Example Place",
     "address": "Johor, Malaysia"
   }
-]'
-        ></textarea>
-
+]'></textarea>
         <p class="hint">Paste your scraper results here. Maximum 5,000 records per batch.</p>
       </div>
 
       <button id="saveBtn" type="button">Save Batch</button>
-
       <div id="saveStatus" class="status" role="status"></div>
     </section>
 
-    <!-- BATCH LIST -->
-
     <section class="panel">
-
       <div class="row" style="justify-content:space-between">
         <h2 style="margin:0">Saved Batches</h2>
         <button id="refreshBtn" class="secondary small" type="button">Refresh</button>
       </div>
-
       <div id="batchStatus" class="status" role="status"></div>
-
       <div id="batchList" class="batchlist"></div>
-
     </section>
 
-    <!-- RECORDS -->
-
     <section id="recordsPanel" class="panel hidden">
-
       <div class="row" style="justify-content:space-between">
         <h2 id="recordsTitle" style="margin:0">Batch Records</h2>
         <button id="closeRecordsBtn" class="secondary small" type="button">Close</button>
       </div>
-
       <div id="recordsStatus" class="status" role="status"></div>
-
       <div id="recordList"></div>
-
     </section>
 
   </div>
-
 </main>
 
 <script>
+"use strict";
+
 const API_URL = "https://showcase.lamanrasmi.com/mapscraper-api/api.php";
 
 const $ = id => document.getElementById(id);
 
 let token = localStorage.getItem("mapscraper_token") || "";
-let currentBatchId = null;
 let recordsRequestNumber = 0;
-
 
 /* API REQUEST */
 
 async function api(action, options = {}) {
-
   const url = new URL(API_URL);
-
   url.searchParams.set("action", action);
 
   Object.entries(options.params || {}).forEach(([key, value]) => {
     url.searchParams.set(key, String(value));
   });
 
-  const headers = {...(options.headers || {})};
+  const headers = {};
 
-  if (token) {
+  if (token && options.auth !== false) {
     headers.Authorization = "Bearer " + token;
   }
 
   if (options.body !== undefined) {
-    headers["Content-Type"] = "application/json";
+    headers["Content-Type"] = "text/plain;charset=UTF-8";
   }
 
-  const response = await fetch(url.toString(), {
-    method: options.method || "GET",
-    headers,
-    body: options.body === undefined
-      ? undefined
-      : JSON.stringify(options.body)
-  });
+  let response;
+
+  try {
+    response = await fetch(url.toString(), {
+      method: options.method || "GET",
+      headers,
+      body: options.body === undefined
+        ? undefined
+        : JSON.stringify(options.body)
+    });
+  } catch (error) {
+    throw new Error(
+      "Cannot connect to the API. Please check the internet connection and API CORS settings."
+    );
+  }
 
   let data;
 
@@ -217,11 +187,8 @@ async function api(action, options = {}) {
   }
 
   if (response.status === 401) {
-
     token = "";
-
     localStorage.removeItem("mapscraper_token");
-
     showLogin();
 
     throw new Error(
@@ -236,62 +203,44 @@ async function api(action, options = {}) {
   return data;
 }
 
-
 /* STATUS MESSAGE */
 
 function setStatus(id, message, type = "") {
-
   const element = $(id);
-
   element.textContent = message;
-
   element.className = "status" + (type ? " " + type : "");
 }
-
 
 /* LOGIN AND DASHBOARD */
 
 function showLogin() {
-
   $("loginPanel").classList.remove("hidden");
-
   $("dashboard").classList.add("hidden");
-
   $("logoutBtn").classList.add("hidden");
 }
 
-
 function showDashboard() {
-
   $("loginPanel").classList.add("hidden");
-
   $("dashboard").classList.remove("hidden");
-
   $("logoutBtn").classList.remove("hidden");
-
   loadBatches();
 }
-
 
 /* LOGIN FORM */
 
 $("loginForm").addEventListener("submit", async event => {
-
   event.preventDefault();
 
   const password = $("password").value;
 
   $("loginBtn").disabled = true;
-
   setStatus("loginStatus", "Signing in...");
 
   try {
-
     const data = await api("login", {
       method: "POST",
-      body: {
-        password: password
-      }
+      auth: false,
+      body: {password: password}
     });
 
     if (!data.token) {
@@ -299,120 +248,65 @@ $("loginForm").addEventListener("submit", async event => {
     }
 
     token = data.token;
-
     localStorage.setItem("mapscraper_token", token);
 
     $("password").value = "";
-
     setStatus("loginStatus", "Login successful.", "ok");
-
     showDashboard();
 
   } catch (error) {
-
     setStatus("loginStatus", error.message, "error");
-
   } finally {
-
     $("loginBtn").disabled = false;
-
   }
-
 });
-
 
 /* LOG OUT */
 
 $("logoutBtn").addEventListener("click", () => {
-
   token = "";
-
-  currentBatchId = null;
-
   localStorage.removeItem("mapscraper_token");
-
   $("recordsPanel").classList.add("hidden");
-
   $("password").value = "";
-
   setStatus("loginStatus", "You have logged out.");
-
   showLogin();
-
 });
-
 
 /* SAVE BATCH */
 
 $("saveBtn").addEventListener("click", async () => {
-
   let records;
 
   try {
-
     records = JSON.parse($("recordsInput").value);
-
   } catch {
-
-    setStatus(
-      "saveStatus",
-      "Invalid JSON. Please check your scraper records.",
-      "error"
-    );
-
+    setStatus("saveStatus", "Invalid JSON. Please check your scraper records.", "error");
     return;
-
   }
 
   if (!Array.isArray(records) || records.length === 0) {
-
-    setStatus(
-      "saveStatus",
-      "Please enter a JSON array containing at least one record.",
-      "error"
-    );
-
+    setStatus("saveStatus", "Please enter a JSON array containing at least one record.", "error");
     return;
-
   }
 
   if (records.length > 5000) {
-
-    setStatus(
-      "saveStatus",
-      "A batch can contain no more than 5,000 records.",
-      "error"
-    );
-
+    setStatus("saveStatus", "A batch can contain no more than 5,000 records.", "error");
     return;
-
   }
 
   if (!records.every(item =>
-    item &&
-    typeof item === "object" &&
-    !Array.isArray(item)
+    item && typeof item === "object" && !Array.isArray(item)
   )) {
-
-    setStatus(
-      "saveStatus",
-      "Every record must be a JSON object.",
-      "error"
-    );
-
+    setStatus("saveStatus", "Every record must be a JSON object.", "error");
     return;
-
   }
 
   $("saveBtn").disabled = true;
-
   setStatus("saveStatus", "Saving batch...");
 
   try {
-
     const data = await api("save-batch", {
       method: "POST",
-
       body: {
         source_query: $("sourceQuery").value.trim(),
         records: records
@@ -431,224 +325,133 @@ $("saveBtn").addEventListener("click", async () => {
     );
 
     $("recordsInput").value = "";
-
     await loadBatches();
 
   } catch (error) {
-
     setStatus("saveStatus", error.message, "error");
-
   } finally {
-
     $("saveBtn").disabled = false;
-
   }
-
 });
-
 
 /* LOAD SAVED BATCHES */
 
 async function loadBatches() {
-
   $("batchList").replaceChildren();
-
   setStatus("batchStatus", "Loading batches...");
 
   try {
-
     const data = await api("batches");
-
-    const batches = Array.isArray(data.batches)
-      ? data.batches
-      : [];
+    const batches = Array.isArray(data.batches) ? data.batches : [];
 
     if (!batches.length) {
-
       setStatus("batchStatus", "No saved batches yet.");
-
       return;
-
     }
 
-    setStatus(
-      "batchStatus",
-      batches.length + " batch(es) found.",
-      "ok"
-    );
+    setStatus("batchStatus", batches.length + " batch(es) found.", "ok");
 
     batches.forEach(batch => {
-
       const button = document.createElement("button");
-
       button.type = "button";
-
       button.className = "batch";
 
       const title = document.createElement("strong");
-
-      title.textContent =
-        batch.label || ("Batch #" + batch.id);
+      title.textContent = batch.label || ("Batch #" + batch.id);
 
       const details = document.createElement("span");
-
       details.textContent =
         "ID: " + batch.id +
         " · Records: " + (batch.total_records ?? 0) +
         " · Created: " + (batch.created_at || "Date unavailable");
 
       button.append(title, details);
-
-      button.addEventListener("click", () => {
-        loadRecords(batch);
-      });
+      button.addEventListener("click", () => loadRecords(batch));
 
       $("batchList").append(button);
-
     });
 
   } catch (error) {
-
     setStatus("batchStatus", error.message, "error");
-
   }
-
 }
-
 
 /* LOAD BATCH RECORDS */
 
 async function loadRecords(batch) {
-
-  currentBatchId = batch.id;
-
   $("recordsPanel").classList.remove("hidden");
-
-  $("recordsTitle").textContent =
-    batch.label || ("Batch #" + batch.id);
-
+  $("recordsTitle").textContent = batch.label || ("Batch #" + batch.id);
   $("recordList").replaceChildren();
-
   setStatus("recordsStatus", "Loading records...");
 
   const requestNumber = ++recordsRequestNumber;
 
   try {
-
     const data = await api("public-records", {
-      params: {
-        batch_id: batch.id
-      }
+      params: {batch_id: batch.id}
     });
 
-    if (requestNumber !== recordsRequestNumber) {
-      return;
-    }
+    if (requestNumber !== recordsRequestNumber) return;
 
-    const records = Array.isArray(data.records)
-      ? data.records
-      : [];
+    const records = Array.isArray(data.records) ? data.records : [];
 
     if (!records.length) {
-
       setStatus("recordsStatus", "No records found in this batch.");
-
       return;
-
     }
 
-    setStatus(
-      "recordsStatus",
-      records.length + " record(s) loaded.",
-      "ok"
-    );
+    setStatus("recordsStatus", records.length + " record(s) loaded.", "ok");
 
-    records.forEach(record => {
-
+    records.forEach((record, index) => {
       const box = document.createElement("article");
-
       box.className = "record";
 
       const head = document.createElement("div");
-
       head.className = "recordhead";
 
       const label = document.createElement("strong");
-
-      label.textContent =
-        "Record ID: " + (record.id ?? "Not available");
-
-      const remove = document.createElement("button");
-
-      remove.type = "button";
-
-      remove.className = "danger small";
-
-      remove.textContent = "Delete";
+      label.textContent = "Record " + (index + 1);
 
       const editor = document.createElement("textarea");
-
       editor.spellcheck = false;
-
       editor.value = JSON.stringify(record, null, 2);
 
       const update = document.createElement("button");
-
       update.type = "button";
-
       update.className = "small";
-
       update.textContent = "Update Record";
 
       const status = document.createElement("div");
-
       status.className = "status";
 
-      /* UPDATE RECORD */
-
       update.addEventListener("click", async () => {
-
         let changed;
 
         try {
-
           changed = JSON.parse(editor.value);
-
         } catch {
-
           status.textContent = "Invalid JSON.";
-
           status.className = "status error";
-
           return;
-
         }
 
-        if (
-          !changed ||
-          typeof changed !== "object" ||
-          Array.isArray(changed)
-        ) {
-
+        if (!changed || typeof changed !== "object" || Array.isArray(changed)) {
           status.textContent = "Record must be a JSON object.";
-
           status.className = "status error";
-
           return;
-
         }
 
-        if (changed.id === undefined) {
-          changed.id = record.id;
+        if (record.id === undefined) {
+          status.textContent = "This API response does not include a database record ID. Updating is not available until the API returns that ID.";
+          status.className = "status error";
+          return;
         }
 
         update.disabled = true;
 
         try {
-
           await api("update-record", {
             method: "POST",
-
             body: {
               id: record.id,
               record: changed
@@ -656,110 +459,75 @@ async function loadRecords(batch) {
           });
 
           status.textContent = "Record updated successfully.";
-
           status.className = "status ok";
 
         } catch (error) {
-
           status.textContent = error.message;
-
           status.className = "status error";
-
         } finally {
-
           update.disabled = false;
-
         }
-
       });
 
-
-      /* DELETE RECORD */
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "danger small";
+      remove.textContent = "Delete";
 
       remove.addEventListener("click", async () => {
-
-        if (!confirm(
-          "Delete record #" + record.id + "? This cannot be undone."
-        )) {
+        if (record.id === undefined) {
+          status.textContent = "This API response does not include a database record ID. Deletion is not available until the API returns that ID.";
+          status.className = "status error";
           return;
         }
+
+        if (!confirm("Delete this record? This cannot be undone.")) return;
 
         remove.disabled = true;
 
         try {
-
           await api("delete-record", {
             method: "POST",
-
-            body: {
-              id: record.id
-            }
+            body: {id: record.id}
           });
 
           box.remove();
-
           setStatus("recordsStatus", "Record deleted successfully.", "ok");
 
         } catch (error) {
-
           status.textContent = error.message;
-
           status.className = "status error";
-
           remove.disabled = false;
-
         }
-
       });
 
       head.append(label, remove);
-
       box.append(head, editor, update, status);
-
       $("recordList").append(box);
-
     });
 
   } catch (error) {
-
-    if (requestNumber !== recordsRequestNumber) {
-      return;
-    }
-
+    if (requestNumber !== recordsRequestNumber) return;
     setStatus("recordsStatus", error.message, "error");
-
   }
-
 }
-
 
 /* REFRESH AND CLOSE */
 
 $("refreshBtn").addEventListener("click", loadBatches);
 
 $("closeRecordsBtn").addEventListener("click", () => {
-
-  currentBatchId = null;
-
   recordsRequestNumber++;
-
   $("recordsPanel").classList.add("hidden");
-
 });
-
 
 /* START */
 
 if (token) {
-
   showDashboard();
-
 } else {
-
   showLogin();
-
 }
-
 </script>
 
 </body>
