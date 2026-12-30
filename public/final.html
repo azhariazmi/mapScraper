@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<meta name="description" content="Browse finalized MapScraper map data batches and their archived records.">
+<meta name="robots" content="index,follow">
+<title>MapScraper | Public Archive</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='85'%3E🗺️%3C/text%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0b1220;--panel:#111c2e;--line:#26364d;--text:#edf4ff;--muted:#9aabc2;--blue:#4f8cff;--cyan:#36d6d0}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 10% 0%,#19365a 0,transparent 35%),var(--bg);color:var(--text);font-family:Arial,Helvetica,sans-serif}
+header{padding:17px 20px;border-bottom:1px solid var(--line);background:#0e1828;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.brand{font-size:19px;font-weight:800;color:white;text-decoration:none}.brand span{color:var(--cyan)}
+nav{display:flex;gap:14px;flex-wrap:wrap}nav a{font-size:13px;color:#a9c5ef;text-decoration:none}
+main{max-width:1200px;margin:auto;padding:27px 18px 50px}
+h1{font-size:28px;margin:0 0 7px}.intro{color:var(--muted);font-size:14px;margin:0 0 23px;line-height:1.6}
+.layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:17px;min-width:0}
+.panel h2{font-size:16px;margin:0 0 14px}
+.batchlist{display:grid;gap:9px}
+.batch{width:100%;text-align:left;padding:13px;border-radius:10px;border:1px solid var(--line);background:#0b1728;color:white;cursor:pointer}
+.batch:hover,.batch.active{border-color:var(--blue);background:#142744}
+.batch strong{display:block;font-size:13px;margin-bottom:6px}
+.batch span{display:block;color:var(--muted);font-size:11px;line-height:1.5}
+.status{font-size:13px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.toolbar h2{margin:0}
+button{border:0;border-radius:8px;padding:9px 13px;background:var(--blue);color:white;font-weight:700;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{width:100%;border-collapse:collapse;min-width:520px;font-size:12px}
+th,td{padding:11px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere;max-width:350px}
+th{background:#17263b;color:#cbd9ed;position:sticky;top:0}
+td{color:#dce7f7;line-height:1.5}
+tr:last-child td{border-bottom:0}
+.empty{padding:22px;text-align:center;color:var(--muted);font-size:13px}
+.meta{font-size:12px;color:var(--muted);margin:0 0 13px;line-height:1.6}
+@media(max-width:760px){header{align-items:flex-start;flex-direction:column}.layout{grid-template-columns:1fr}main{padding:22px 13px 40px}.batchlist{grid-template-columns:1fr 1fr}.batch{min-width:0}}
+@media(max-width:420px){.batchlist{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="./index.html">🗺️ Map<span>Scraper</span></a>
+  <nav>
+    <a href="./index.html">Home</a>
+    <a href="./admin.html">Admin</a>
+  </nav>
+</header>
+
+<main>
+  <h1>Public Archive</h1>
+  <p class="intro">Browse saved MapScraper batches and view their archived map records.</p>
+
+  <div class="layout">
+    <aside class="panel">
+      <h2>Archived Batches</h2>
+      <div id="batchStatus" class="status">Loading batches...</div>
+      <div id="batchList" class="batchlist"></div>
+    </aside>
+
+    <section class="panel">
+      <div class="toolbar">
+        <h2 id="recordsTitle">Select a batch</h2>
+        <button id="refreshBtn" type="button">Refresh</button>
+      </div>
+      <p id="batchMeta" class="meta"></p>
+      <div id="recordsStatus" class="status">Choose a batch to view its records.</div>
+      <div id="recordsArea"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const API_URL = "https://showcase.lamanrasmi.com/mapscraper-api/api.php";
+const $ = id => document.getElementById(id);
+let batches = [];
+let selectedBatchId = null;
+let requestNumber = 0;
+
+async function api(action, params = {}) {
+  const url = new URL(API_URL);
+  url.searchParams.set("action", action);
+
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null) {
+      url.searchParams.set(key, String(value));
+    }
+  });
+
+  const response = await fetch(url.toString());
+  let data;
+
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error("The server returned an unreadable response.");
+  }
+
+  if (!response.ok || data.ok === false) {
+    throw new Error(data.error || "Unable to load data.");
+  }
+
+  return data;
+}
+
+function setStatus(id, message) {
+  $(id).textContent = message;
+}
+
+function formatValue(value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function renderRecords(records) {
+  const area = $("recordsArea");
+  area.replaceChildren();
+
+  if (!records.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "No records found in this batch.";
+    area.append(empty);
+    return;
+  }
+
+  const keys = [];
+  records.forEach(record => {
+    Object.keys(record).forEach(key => {
+      if (!keys.includes(key)) keys.push(key);
+    });
+  });
+
+  const wrap = document.createElement("div");
+  wrap.className = "tablewrap";
+
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+
+  keys.forEach(key => {
+    const th = document.createElement("th");
+    th.textContent = key;
+    headerRow.append(th);
+  });
+
+  thead.append(headerRow);
+
+  const tbody = document.createElement("tbody");
+  records.forEach(record => {
+    const row = document.createElement("tr");
+
+    keys.forEach(key => {
+      const td = document.createElement("td");
+      td.textContent = formatValue(record[key]);
+      row.append(td);
+    });
+
+    tbody.append(row);
+  });
+
+  table.append(thead, tbody);
+  wrap.append(table);
+  area.append(wrap);
+}
+
+function renderBatches() {
+  const list = $("batchList");
+  list.replaceChildren();
+
+  batches.forEach(batch => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "batch" +
+      (String(batch.id) === String(selectedBatchId) ? " active" : "");
+
+    const title = document.createElement("strong");
+    title.textContent = batch.label || ("Batch #" + batch.id);
+
+    const details = document.createElement("span");
+    details.textContent =
+      (batch.total_records ?? 0) + " records" +
+      (batch.created_at ? " · " + batch.created_at : "");
+
+    button.append(title, details);
+    button.addEventListener("click", () => selectBatch(batch.id));
+    list.append(button);
+  });
+}
+
+async function selectBatch(id) {
+  selectedBatchId = id;
+  renderBatches();
+
+  const batch = batches.find(item => String(item.id) === String(id));
+  if (!batch) return;
+
+  $("recordsTitle").textContent = batch.label || ("Batch #" + batch.id);
+  $("batchMeta").textContent =
+    "Batch ID: " + batch.id +
+    " · Total records: " + (batch.total_records ?? 0) +
+    (batch.created_at ? " · Created: " + batch.created_at : "");
+
+  $("recordsArea").replaceChildren();
+  setStatus("recordsStatus", "Loading records...");
+
+  const thisRequest = ++requestNumber;
+
+  try {
+    const data = await api("public-records", {batch_id: id});
+    if (thisRequest !== requestNumber) return;
+
+    const records = Array.isArray(data.records) ? data.records : [];
+    setStatus("recordsStatus", records.length + " record(s) loaded.");
+    renderRecords(records);
+  } catch (error) {
+    if (thisRequest !== requestNumber) return;
+    setStatus("recordsStatus", error.message);
+  }
+}
+
+async function loadBatches() {
+  setStatus("batchStatus", "Loading batches...");
+  $("batchList").replaceChildren();
+
+  try {
+    const data = await api("public-batches");
+    batches = Array.isArray(data.batches) ? data.batches : [];
+
+    if (!batches.length) {
+      selectedBatchId = null;
+      setStatus("batchStatus", "No finalized batches are available yet.");
+      setStatus("recordsStatus", "There are no archived records to display yet.");
+      $("recordsTitle").textContent = "No batches yet";
+      $("batchMeta").textContent = "";
+      $("recordsArea").replaceChildren();
+      return;
+    }
+
+    setStatus("batchStatus", batches.length + " archived batch(es).");
+
+    const stillExists = batches.some(
+      batch => String(batch.id) === String(selectedBatchId)
+    );
+
+    if (!stillExists) selectedBatchId = batches[0].id;
+
+    renderBatches();
+    await selectBatch(selectedBatchId);
+  } catch (error) {
+    setStatus("batchStatus", error.message);
+  }
+}
+
+$("refreshBtn").addEventListener("click", loadBatches);
+loadBatches();
+</script>
+</body>
+</html>
