@@ -1,0 +1,29 @@
+name: POST test
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test API
+        env:
+          URL: https://showcase.lamanrasmi.com/mapscraper-api/api.php
+        run: |
+          DATA='{"source_query":"test","records":[{"title":"Test","website":"https://example.com/"}]}'
+
+          echo "=== 1. Health ==="
+          curl -sS -i --max-time 60 "$URL?action=health" || echo "FAILED"
+
+          echo; echo "=== 2. POST as curl ==="
+          curl -sS -i --max-time 60 "$URL?action=import-draft" \
+            -H "Content-Type: application/json" \
+            -H "X-Import-Secret: fake-test-value" \
+            --data "$DATA" || echo "FAILED"
+
+          echo; echo "=== 3. POST as Python ==="
+          curl -sS -i --max-time 60 "$URL?action=import-draft" \
+            -A "python-requests/2.32.3" \
+            -H "Content-Type: application/json" \
+            -H "X-Import-Secret: fake-test-value" \
+            --data "$DATA" || echo "FAILED"
